@@ -33,8 +33,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: "Clipboard Manager")
             button.action = #selector(togglePopover)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             print("✅ 菜单栏图标创建成功")
         }
+        
+        // 创建右键菜单
+        setupMenu()
         
         // 初始化剪贴板监听器
         monitor = ClipboardMonitor.shared
@@ -67,17 +71,77 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     @objc func togglePopover() {
+        guard let event = NSApp.currentEvent else { return }
+        
+        // 右键点击显示菜单
+        if event.type == .rightMouseUp {
+            statusItem.menu = createMenu()
+            statusItem.button?.performClick(nil)
+            return
+        }
+        
+        // 左键点击切换弹窗
         if let button = statusItem.button {
             if popover.isShown {
                 print("📤 关闭弹窗")
                 popover.performClose(nil)
             } else {
                 print("📥 打开弹窗")
+                statusItem.menu = nil // 确保显示弹窗而不是菜单
                 popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
                 // 激活窗口以便立即接收键盘输入
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
+    }
+    
+    func setupMenu() {
+        // 空实现，菜单在点击时动态创建
+    }
+    
+    func createMenu() -> NSMenu {
+        let menu = NSMenu()
+        
+        menu.addItem(NSMenuItem(title: "打开历史", action: #selector(showHistory), keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "清空历史", action: #selector(clearAllHistory), keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+        
+        let countItem = NSMenuItem(title: "已记录 \(monitor.history.count) 项", action: nil, keyEquivalent: "")
+        countItem.isEnabled = false
+        menu.addItem(countItem)
+        
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "退出 ClipboardManager", action: #selector(quitApp), keyEquivalent: "q"))
+        
+        return menu
+    }
+    
+    @objc func showHistory() {
+        statusItem.menu = nil
+        if let button = statusItem.button {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+    
+    @objc func clearAllHistory() {
+        let alert = NSAlert()
+        alert.messageText = "清空历史记录"
+        alert.informativeText = "确定要删除所有 \(monitor.history.count) 条历史记录吗？此操作不可恢复。"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "清空")
+        alert.addButton(withTitle: "取消")
+        
+        if alert.runModal() == .alertFirstButtonReturn {
+            monitor.clearHistory()
+            print("🗑️ 已清空历史记录")
+        }
+    }
+    
+    @objc func quitApp() {
+        print("👋 ClipboardManager 正在退出...")
+        NSApplication.shared.terminate(nil)
     }
     
     @objc func popoverWillClose() {
