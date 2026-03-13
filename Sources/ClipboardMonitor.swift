@@ -102,6 +102,12 @@ class ClipboardMonitor: ObservableObject {
         saveHistory()
     }
     
+    func cleanExpiredItems() {
+        let expirationDate = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())!
+        history.removeAll { $0.timestamp < expirationDate }
+        saveHistory()
+    }
+    
     // MARK: - 持久化
     
     private func saveHistory() {
@@ -117,10 +123,5 @@ class ClipboardMonitor: ObservableObject {
         }
         history = decoded
     }
-    
-    private func cleanExpiredItems() {
-        let expirationDate = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())!
-        history.removeAll { $0.timestamp < expirationDate }
-        saveHistory()
-    }
 }
+
