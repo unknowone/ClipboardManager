@@ -2,11 +2,12 @@
 //  ClipboardManagerApp.swift
 //  ClipboardManager - 剪贴板历史管理器
 //
-//  最小可用实现：监听剪贴板,快捷键唤起历史列表
+//  拦截 ⌘+V 显示历史列表
 //
 
 import SwiftUI
 import AppKit
+import Carbon
 
 @main
 struct ClipboardManagerApp: App {
@@ -23,7 +24,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var popover: NSPopover!
     var monitor: ClipboardMonitor!
-    var eventMonitor: Any?
+    var localEventMonitor: Any?
+    var globalEventMonitor: Any?
+    
+    // 用于检测是否需要拦截粘贴
+    var shouldInterceptPaste = true
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         print("🚀 ClipboardManager 启动中...")
@@ -37,9 +42,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             print("✅ 菜单栏图标创建成功")
         }
         
-        // 创建右键菜单
-        setupMenu()
-        
         // 初始化剪贴板监听器
         monitor = ClipboardMonitor.shared
         monitor.startMonitoring()
@@ -52,8 +54,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: HistoryView())
         print("✅ 弹窗界面初始化成功")
         
-        // 注册全局快捷键 (Cmd+Shift+V)
-        registerHotKey()
+        // 注册 ⌘+V 拦截
+        registerPasteInterceptor()
         
         // 监听弹窗关闭事件
         NotificationCenter.default.addObserver(
@@ -65,9 +67,72 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         print("🎉 ClipboardManager 启动完成!")
         print("💡 使用方法:")
-        print("   • 点击菜单栏图标打开历史")
-        print("   • 按 ⌘+⇧+V 唤起历史列表")
-        print("   • 复制内容会自动记录")
+        print("   • 按 ⌘+V 显示历史列表并选择")
+        print("   • 按 ⌘+⇧+V 使用原生粘贴(绕过拦截)")
+        print("   • 点击菜单栏图标查看历史")
+    }
+    
+    func registerPasteInterceptor() {
+        print("🔑 正在注册 ⌘+V 拦截器...")
+        
+        // 全局事件监听 (其他应用)
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handleKeyEvent(event)
+        }
+        
+        // 本地事件监听 (本应用)
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if self?.handleKeyEvent(event) == true {
+                return nil // 拦截事件
+            }
+            return event // 允许事件继续传递
+        }
+        
+        if globalEventMonitor != nil && localEventMonitor != nil {
+            print("✅ ⌘+V 拦截器注册成功")
+            print("⚠️  如果拦截无效，请检查辅助功能权限")
+        } else {
+            print("❌ 拦截器注册失败")
+        }
+    }
+    
+    @discardableResult
+    func handleKeyEvent(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags
+        let key = event.charactersIgnoringModifiers ?? ""
+        
+        // ⌘+V (Command+V)
+        if modifiers.contains(.command) && !modifiers.contains(.shift) && key.lowercased() == "v" {
+            // 只拦截粘贴操作，不拦截其他 V 键操作
+            if monitor.history.isEmpty {
+                print("📋 历史为空，使用原生粘贴")
+                return false // 不拦截，让系统处理
+            }
+            
+            print("✅ 拦截 ⌘+V，显示历史列表")
+            DispatchQueue.main.async { [weak self] in
+                self?.showPopover()
+            }
+            return true // 拦截事件
+        }
+        
+        // ⌘+⇧+V (绕过拦截，直接粘贴)
+        if modifiers.contains(.command) && modifiers.contains(.shift) && key.lowercased() == "v" {
+            print("🔓 检测到 ⌘+⇧+V，允许原生粘贴")
+            return false
+        }
+        
+        return false
+    }
+    
+    func showPopover() {
+        if let button = statusItem.button {
+            if !popover.isShown {
+                print("📥 打开历史列表")
+                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
     }
     
     @objc func togglePopover() {
@@ -86,17 +151,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 print("📤 关闭弹窗")
                 popover.performClose(nil)
             } else {
-                print("📥 打开弹窗")
-                statusItem.menu = nil // 确保显示弹窗而不是菜单
-                popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-                // 激活窗口以便立即接收键盘输入
-                NSApp.activate(ignoringOtherApps: true)
+                showPopover()
             }
         }
     }
     
-    func setupMenu() {
-        // 空实现，菜单在点击时动态创建
+    @objc func popoverWillClose() {
+        // 清理菜单
+        statusItem.menu = nil
     }
     
     func createMenu() -> NSMenu {
@@ -119,10 +181,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     @objc func showHistory() {
         statusItem.menu = nil
-        if let button = statusItem.button {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        showPopover()
     }
     
     @objc func clearAllHistory() {
@@ -142,38 +201,5 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func quitApp() {
         print("👋 ClipboardManager 正在退出...")
         NSApplication.shared.terminate(nil)
-    }
-    
-    @objc func popoverWillClose() {
-        // 弹窗关闭时可以做清理工作
-    }
-    
-    func registerHotKey() {
-        // 注册 Cmd+Shift+V 快捷键
-        print("🔑 正在注册全局快捷键 (⌘+⇧+V)...")
-        
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // 调试: 打印所有按键 (可选，正式版可注释掉)
-            // print("⌨️ 按键: \(event.charactersIgnoringModifiers ?? "nil"), 修饰键: \(event.modifierFlags)")
-            
-            // Cmd(⌘) = 1048576, Shift(⇧) = 131072
-            if event.modifierFlags.contains([.command, .shift]) && event.charactersIgnoringModifiers == "v" {
-                print("✅ 检测到快捷键 ⌘+⇧+V，切换弹窗...")
-                DispatchQueue.main.async {
-                    self?.togglePopover()
-                }
-            }
-        }
-        
-        if eventMonitor != nil {
-            print("✅ 全局快捷键注册成功")
-            print("⚠️  如果按键无响应，请检查:")
-            print("   1. 系统设置 → 隐私与安全性 → 辅助功能")
-            print("   2. 确认 ClipboardManager 已勾选")
-            print("   3. 重启应用")
-        } else {
-            print("❌ 全局快捷键注册失败")
-            print("   请授予辅助功能权限后重启应用")
-        }
     }
 }
