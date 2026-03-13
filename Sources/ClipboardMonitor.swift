@@ -5,15 +5,23 @@
 
 import AppKit
 import Combine
+import SwiftUI
 
 class ClipboardMonitor: ObservableObject {
     static let shared = ClipboardMonitor()
     
     @Published var history: [ClipboardItem] = []
     
-    // 可配置参数
-    @AppStorage("maxHistoryCount") private var maxHistoryCount: Int = 50
-    @AppStorage("retentionDays") private var retentionDays: Int = 7
+    // 可配置参数 (通过 UserDefaults)
+    var maxHistoryCount: Int {
+        get { UserDefaults.standard.integer(forKey: "maxHistoryCount") == 0 ? 50 : UserDefaults.standard.integer(forKey: "maxHistoryCount") }
+        set { UserDefaults.standard.set(newValue, forKey: "maxHistoryCount") }
+    }
+    
+    var retentionDays: Int {
+        get { UserDefaults.standard.integer(forKey: "retentionDays") == 0 ? 7 : UserDefaults.standard.integer(forKey: "retentionDays") }
+        set { UserDefaults.standard.set(newValue, forKey: "retentionDays") }
+    }
     
     private var timer: Timer?
     private var lastChangeCount: Int = 0
